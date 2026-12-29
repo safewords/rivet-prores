@@ -10,6 +10,10 @@
 
 use super::Output;
 use crate::dct::{BASIS, BASIS_T};
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the intrinsics carry the instruction set's own names; a list would repeat every one the kernels use"
+)]
 use std::arch::x86_64::*;
 
 // ---- memory helpers -------------------------------------------------------

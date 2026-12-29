@@ -1,4 +1,4 @@
-//! A ProRes encoder: the inverse of each step of RDD 36 §7, and a rate
+//! A `ProRes` encoder: the inverse of each step of RDD 36 §7, and a rate
 //! control that picks a quantiser per slice to land each frame at the
 //! profile's target size.
 //!
@@ -23,23 +23,23 @@ use crate::vlc::{self, Codebook, FIRST_DC_CODEBOOK, signed_to_symbol};
 use std::cell::RefCell;
 use std::sync::Mutex;
 
-/// The ProRes family. The bitstream does not name its profile — they share
+/// The `ProRes` family. The bitstream does not name its profile — they share
 /// one syntax and differ in chroma format, alpha and bit rate — so the
 /// profile lives in the container, as the MOV sample entry's four-character
 /// code ([`Profile::fourcc`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Profile {
-    /// ProRes 422 Proxy (`apco`).
+    /// `ProRes` 422 Proxy (`apco`).
     Proxy,
-    /// ProRes 422 LT (`apcs`).
+    /// `ProRes` 422 LT (`apcs`).
     Lt,
-    /// ProRes 422 (`apcn`).
+    /// `ProRes` 422 (`apcn`).
     Standard,
-    /// ProRes 422 HQ (`apch`).
+    /// `ProRes` 422 HQ (`apch`).
     Hq,
-    /// ProRes 4444 (`ap4h`).
+    /// `ProRes` 4444 (`ap4h`).
     P4444,
-    /// ProRes 4444 XQ (`ap4x`).
+    /// `ProRes` 4444 XQ (`ap4x`).
     P4444Xq,
 }
 
@@ -55,6 +55,7 @@ impl Profile {
     ];
 
     /// The MOV sample entry code.
+    #[must_use]
     pub fn fourcc(self) -> [u8; 4] {
         *match self {
             Profile::Proxy => b"apco",
@@ -67,11 +68,13 @@ impl Profile {
     }
 
     /// The profile a MOV sample entry code names.
+    #[must_use]
     pub fn from_fourcc(code: [u8; 4]) -> Option<Profile> {
         Profile::ALL.into_iter().find(|p| p.fourcc() == code)
     }
 
     /// The chroma format the profile codes.
+    #[must_use]
     pub fn chroma(self) -> ChromaFormat {
         match self {
             Profile::P4444 | Profile::P4444Xq => ChromaFormat::Yuv444,
@@ -80,8 +83,9 @@ impl Profile {
     }
 
     /// Target bit rate in bits per second for 1920×1080 at 29.97 frames per
-    /// second — the figures Apple publishes for each profile (ProRes white
+    /// second — the figures Apple publishes for each profile (`ProRes` white
     /// paper); 4444 and 4444 XQ without alpha.
+    #[must_use]
     pub fn reference_bitrate(self) -> u64 {
         match self {
             Profile::Proxy => 45_000_000,
@@ -109,6 +113,7 @@ impl Profile {
     /// budget: a single 16×16 macroblock would keep a third of its share.
     /// Apple's rates scale with frame rate, so the size per frame does not
     /// depend on it. Alpha is coded losslessly on top of this.
+    #[must_use]
     pub fn target_frame_bytes(self, width: u32, height: u32) -> usize {
         let per_frame = self.reference_bitrate() as f64 * 1001.0 / 30000.0 / 8.0;
         let per_mb =
@@ -119,7 +124,7 @@ impl Profile {
 
 /// Macroblocks of a progressive `width` × `height` frame.
 fn macroblocks(width: u32, height: u32) -> u64 {
-    width.div_ceil(16) as u64 * height.div_ceil(16) as u64
+    u64::from(width.div_ceil(16)) * u64::from(height.div_ceil(16))
 }
 
 /// Header bytes of a progressive frame in the default configuration: the
@@ -160,6 +165,7 @@ pub struct Config {
 
 impl Config {
     /// The defaults for a profile.
+    #[must_use]
     pub fn new(profile: Profile) -> Config {
         Config {
             profile,
@@ -192,7 +198,7 @@ impl Config {
     }
 }
 
-/// A ProRes encoder. Stateless between frames, like the decoder.
+/// A `ProRes` encoder. Stateless between frames, like the decoder.
 #[derive(Debug, Clone)]
 pub struct Encoder {
     config: Config,
@@ -206,20 +212,27 @@ const AC_ROUNDING: f32 = 0.42;
 impl Encoder {
     /// An encoder for `config`. The configuration is checked when a frame
     /// is encoded.
+    #[must_use]
     pub fn new(config: Config) -> Encoder {
         Encoder { config }
     }
 
     /// The configuration.
+    #[must_use]
     pub fn config(&self) -> &Config {
         &self.config
     }
 
-    /// Encodes one frame into one ProRes frame: `frame_size`, `'icpf'`, the
+    /// Encodes one frame into one `ProRes` frame: `frame_size`, `'icpf'`, the
     /// header and the pictures — the bytes of one MOV sample. The frame's
     /// chroma format must be the profile's; any depth from 8 to 16 bits is
     /// taken. An interlaced frame (by [`Frame::interlace`]) is coded as two
     /// field pictures.
+    ///
+    /// # Errors
+    /// [`Error::Config`](crate::Error::Config) if a setting is out of range, if
+    /// the frame's planes do not match its size, or if its chroma format or
+    /// alpha is not one the profile carries.
     pub fn encode(&self, frame: &Frame) -> Result<Vec<u8>> {
         let cfg = &self.config;
         cfg.validate()?;
@@ -245,11 +258,9 @@ impl Encoder {
         let hdr = FrameHeader {
             frame_size: 0,
             header_size: 0,
-            bitstream_version: if frame.chroma == ChromaFormat::Yuv422 && alpha == AlphaType::None {
-                0
-            } else {
-                1
-            },
+            bitstream_version: u8::from(
+                frame.chroma != ChromaFormat::Yuv422 || alpha != AlphaType::None,
+            ),
             encoder_identifier: cfg.encoder_identifier,
             width: frame.width as u16,
             height: frame.height as u16,
@@ -298,7 +309,7 @@ struct SliceBlocks<'a> {
 }
 
 /// `8 ÷ (W · qScale)` at every scanned position, for luma and chroma, for
-/// every quantization_index (index 0 unused): QF = F · 8 ÷ (W · qScale),
+/// every `quantization_index` (index 0 unused): QF = F · 8 ÷ (W · qScale),
 /// the inverse of §7.3.
 struct Quantisers(Vec<[[f32; 64]; 2]>);
 
@@ -307,7 +318,7 @@ impl Quantisers {
         let table = |w: &[u8; 64], q: u32| {
             let mut inv = [0f32; 64];
             for k in 0..64 {
-                inv[scan[k] as usize] = 8.0 / (w[k] as u32 * q) as f32;
+                inv[scan[k] as usize] = 8.0 / (u32::from(w[k]) * q) as f32;
             }
             inv
         };
@@ -324,7 +335,7 @@ impl Quantisers {
     }
 
     fn get(&self, qi: u8, plane: usize) -> &[f32; 64] {
-        &self.0[qi as usize][(plane > 0) as usize]
+        &self.0[qi as usize][usize::from(plane > 0)]
     }
 }
 
@@ -423,12 +434,12 @@ pub(crate) fn encode_coefficients_masked<S: BitSink>(s: &mut S, q: &Quantised, n
             vlc::level_code(prev_level, level),
         ) {
             (Some((r, rl)), Some((l, ll))) if rl + ll < 57 => {
-                s.put((((r << ll) | l) << 1) | (c < 0) as u64, rl + ll + 1);
+                s.put((((r << ll) | l) << 1) | u64::from(c < 0), rl + ll + 1);
             }
             _ => {
                 vlc::run_codebook(prev_run).put(s, run);
                 vlc::level_codebook(prev_level).put(s, level);
-                s.put((c < 0) as u64, 1);
+                s.put(u64::from(c < 0), 1);
             }
         }
         (prev_run, prev_level, pos) = (run, level, i + 1);
@@ -441,7 +452,7 @@ pub(crate) fn encode_coefficients_masked<S: BitSink>(s: &mut S, q: &Quantised, n
 pub(crate) fn encode_coefficients<S: BitSink>(s: &mut S, scanned: &[i32], n_blocks: usize) {
     let mut mask = vec![0u64; scanned.len().div_ceil(64)];
     for (i, &c) in scanned.iter().enumerate() {
-        mask[i / 64] |= ((c != 0) as u64) << (i % 64);
+        mask[i / 64] |= u64::from(c != 0) << (i % 64);
     }
     encode_coefficients_masked(
         s,
@@ -461,9 +472,9 @@ pub(crate) fn encode_alpha<S: BitSink>(s: &mut S, values: &[u16], bits: u32) {
         let a = values[i];
         let end = (i + 2048).min(values.len());
         let run = 1 + values[i + 1..end].iter().take_while(|&&v| v == a).count();
-        vlc::put_alpha_difference(s, a as i32 - prev, bits);
+        vlc::put_alpha_difference(s, i32::from(a) - prev, bits);
         vlc::put_alpha_run(s, run as u32);
-        prev = a as i32;
+        prev = i32::from(a);
         i += run;
     }
     s.align();
@@ -555,7 +566,7 @@ impl PictureLayout<'_> {
     }
 
     /// A transformed slice's components, as [`Self::transform`] laid them out.
-    fn components<'a>(&self, mbs: u32, coefficients: &'a [f32]) -> [&'a [f32]; 3] {
+    fn components(mbs: u32, coefficients: &[f32]) -> [&[f32]; 3] {
         let luma = 64 * 4 * mbs as usize;
         let chroma = (coefficients.len() - luma) / 2;
         let (y, c) = coefficients.split_at(luma);
@@ -634,7 +645,7 @@ fn encode_picture(
         rest = r;
         slices.push(SliceBlocks {
             mbs,
-            comps: layout.components(mbs, chunk),
+            comps: PictureLayout::components(mbs, chunk),
             alpha,
         });
     }
@@ -664,7 +675,10 @@ fn code_picture(
     threads: usize,
     out: &mut Vec<u8>,
 ) {
-    let header_bytes = if hdr.alpha != AlphaType::None { 8 } else { 6 };
+    /// The quantiser steps found in parallel before the hand-out.
+    const WINDOW: usize = 3;
+
+    let header_bytes = if hdr.alpha == AlphaType::None { 6 } else { 8 };
     let quantisers = Quantisers::new(&hdr.luma_weights(), &hdr.chroma_weights(), scan);
     // A slice's coded size at a quantiser, and whether every size field
     // (16 bits each) can hold it.
@@ -729,16 +743,15 @@ fn code_picture(
     // any) — and the hand-out, which is sequential, rarely codes anything
     // itself. What is found beforehand only saves time: the hand-out codes
     // whatever it needs and was not.
-    const WINDOW: usize = 3;
     let mut qindices = vec![uniform; slices.len()];
     if uniform > 1 && fits_at_all {
         let slack = (budget - used.iter().sum::<usize>()) as u64;
         // Macroblocks from each slice to the end.
         let mut mbs_from = vec![0u64; slices.len() + 1];
         for i in (0..slices.len()).rev() {
-            mbs_from[i] = mbs_from[i + 1] + slices[i].mbs as u64;
+            mbs_from[i] = mbs_from[i + 1] + u64::from(slices[i].mbs);
         }
-        let most = |i: usize| used[i] + (slack * slices[i].mbs as u64 / mbs_from[i]) as usize;
+        let most = |i: usize| used[i] + (slack * u64::from(slices[i].mbs) / mbs_from[i]) as usize;
         // finer[j][i]: slice i at uniform − 1 − j, where found.
         let mut finer: Vec<Vec<Option<(usize, bool)>>> = Vec::new();
         for j in 0..(uniform as usize - 1).min(WINDOW) {
@@ -768,11 +781,11 @@ fn code_picture(
         }
         let mut remaining_budget = budget;
         let mut remaining_base: usize = used.iter().sum();
-        let mut remaining_mbs: u64 = slices.iter().map(|s| s.mbs as u64).sum();
+        let mut remaining_mbs: u64 = slices.iter().map(|s| u64::from(s.mbs)).sum();
         for (i, s) in slices.iter().enumerate() {
             let base = used[i];
             let slack = (remaining_budget - remaining_base) as u64;
-            let allowed = base + (slack * s.mbs as u64 / remaining_mbs) as usize;
+            let allowed = base + (slack * u64::from(s.mbs) / remaining_mbs) as usize;
             let mut qi = uniform;
             while qi > 1 {
                 let step = (uniform - qi) as usize;
@@ -789,7 +802,7 @@ fn code_picture(
             qindices[i] = qi;
             remaining_budget -= used[i];
             remaining_base -= base;
-            remaining_mbs -= s.mbs as u64;
+            remaining_mbs -= u64::from(s.mbs);
         }
     }
 
@@ -903,7 +916,7 @@ mod tests {
                 // The rate control's count is what the writer writes.
                 let mut mask = vec![0u64; n_blocks];
                 for (i, &v) in c.iter().enumerate() {
-                    mask[i / 64] |= ((v != 0) as u64) << (i % 64);
+                    mask[i / 64] |= u64::from(v != 0) << (i % 64);
                 }
                 let q = Quantised {
                     values: c.clone(),

@@ -21,6 +21,7 @@ pub enum AlphaType {
 
 impl AlphaType {
     /// The header code.
+    #[must_use]
     pub fn code(self) -> u8 {
         match self {
             AlphaType::None => 0,
@@ -30,6 +31,7 @@ impl AlphaType {
     }
 
     /// Bits per coded alpha sample (0 for none).
+    #[must_use]
     pub fn bits(self) -> u32 {
         match self {
             AlphaType::None => 0,
@@ -79,6 +81,12 @@ impl FrameHeader {
     /// `frame_header()`. Checks that `frame_size` fits in `data` (a MOV
     /// sample may carry trailing bytes; they are ignored) and that the
     /// header fits in the frame.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`](crate::Error::Invalid) if the header is cut short,
+    /// inconsistent or uses a reserved value;
+    /// [`Error::Unsupported`](crate::Error::Unsupported) if its bitstream
+    /// version is above 1.
     pub fn parse(data: &[u8]) -> Result<FrameHeader> {
         if data.len() < 8 + FRAME_HEADER_FIXED {
             return Err(invalid(format!(
@@ -143,11 +151,10 @@ impl FrameHeader {
             if !load {
                 return Ok(None);
             }
-            let m: [u8; 64] = h
-                .get(pos..pos + 64)
-                .ok_or_else(|| invalid("a quantisation matrix runs past frame_header_size"))?
-                .try_into()
-                .unwrap();
+            let m = *h
+                .get(pos..)
+                .and_then(|rest| rest.first_chunk::<64>())
+                .ok_or_else(|| invalid("a quantisation matrix runs past frame_header_size"))?;
             pos += 64;
             Ok(Some(m))
         };
@@ -173,7 +180,8 @@ impl FrameHeader {
     /// frame header. `header_size` is computed, not taken from `self`.
     pub(crate) fn write(&self, out: &mut Vec<u8>) {
         let size = FRAME_HEADER_FIXED
-            + 64 * (self.luma_matrix.is_some() as usize + self.chroma_matrix.is_some() as usize);
+            + 64 * (usize::from(self.luma_matrix.is_some())
+                + usize::from(self.chroma_matrix.is_some()));
         out.extend_from_slice(&0u32.to_be_bytes());
         out.extend_from_slice(&FRAME_IDENTIFIER);
         out.extend_from_slice(&(size as u16).to_be_bytes());
@@ -189,7 +197,9 @@ impl FrameHeader {
         out.push(self.metadata.matrix_coefficients);
         out.push(self.alpha.code());
         out.push(0);
-        out.push(((self.luma_matrix.is_some() as u8) << 1) | self.chroma_matrix.is_some() as u8);
+        out.push(
+            (u8::from(self.luma_matrix.is_some()) << 1) | u8::from(self.chroma_matrix.is_some()),
+        );
         if let Some(m) = &self.luma_matrix {
             out.extend_from_slice(m);
         }
@@ -210,6 +220,7 @@ impl FrameHeader {
     }
 
     /// Pictures in the frame: 1 progressive, 2 interlaced.
+    #[must_use]
     pub fn picture_count(&self) -> usize {
         if self.interlace == Interlace::Progressive {
             1
@@ -219,12 +230,13 @@ impl FrameHeader {
     }
 
     /// `picture_vertical_size` of picture `index` (0 first, 1 second, §6.2).
+    #[must_use]
     pub fn picture_height(&self, index: usize) -> u32 {
-        let v = self.height as u32;
+        let v = u32::from(self.height);
         match self.interlace {
             Interlace::Progressive => v,
             mode => {
-                if self.is_top_field(index, mode) {
+                if Self::is_top_field(index, mode) {
                     v.div_ceil(2)
                 } else {
                     v / 2
@@ -233,7 +245,7 @@ impl FrameHeader {
         }
     }
 
-    fn is_top_field(&self, index: usize, mode: Interlace) -> bool {
+    fn is_top_field(index: usize, mode: Interlace) -> bool {
         (mode == Interlace::TopFieldFirst) == (index == 0)
     }
 
@@ -244,7 +256,7 @@ impl FrameHeader {
         match self.interlace {
             Interlace::Progressive => (0, 1),
             mode => {
-                if self.is_top_field(index, mode) {
+                if Self::is_top_field(index, mode) {
                     (0, 2)
                 } else {
                     (1, 2)
@@ -285,7 +297,7 @@ impl PictureHeader {
         Ok(PictureHeader {
             header_size,
             picture_size,
-            log2_slice_mbs: ((data[7] >> 4) & 3) as u32,
+            log2_slice_mbs: u32::from((data[7] >> 4) & 3),
         })
     }
 

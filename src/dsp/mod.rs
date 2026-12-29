@@ -115,7 +115,7 @@ pub(crate) fn idct_put(isa: Isa, coef: &[i32; 64], scale: &[f32; 64], out: Outpu
     }
 }
 
-/// One block of samples (raster order) at `scale` = 512 ÷ 2^bit_depth:
+/// One block of samples (raster order) at `scale` = `512 ÷ 2^bit_depth`:
 /// `v = s · scale − 256` (the inverse of §7.5.1), forward transformed.
 #[inline]
 pub(crate) fn fdct_load(isa: Isa, pix: &[u16; 64], scale: f32) -> [f32; 64] {
@@ -155,22 +155,22 @@ pub(crate) fn quantise(
         #[cfg(target_arch = "x86_64")]
         // SAFETY: see `idct_put`; the lengths were checked above.
         Isa::Sse41 if n.is_multiple_of(4) => unsafe {
-            x86::quantise_sse41(f, n, inv, ac_rounding, out, mask)
+            x86::quantise_sse41(f, n, inv, ac_rounding, out, mask);
         },
         #[cfg(target_arch = "x86_64")]
         // SAFETY: as above.
         Isa::Avx2 if n.is_multiple_of(8) => unsafe {
-            x86::quantise_avx2(f, n, inv, ac_rounding, out, mask)
+            x86::quantise_avx2(f, n, inv, ac_rounding, out, mask);
         },
         #[cfg(target_arch = "x86_64")]
         // SAFETY: as above.
         Isa::Avx2 if n.is_multiple_of(4) => unsafe {
-            x86::quantise_sse41(f, n, inv, ac_rounding, out, mask)
+            x86::quantise_sse41(f, n, inv, ac_rounding, out, mask);
         },
         #[cfg(target_arch = "aarch64")]
         // SAFETY: as above.
         Isa::Neon if n.is_multiple_of(4) => unsafe {
-            neon::quantise(f, n, inv, ac_rounding, out, mask)
+            neon::quantise(f, n, inv, ac_rounding, out, mask);
         },
         #[allow(unreachable_patterns)]
         _ => scalar::quantise(f, n, inv, ac_rounding, out, mask),
@@ -228,7 +228,7 @@ mod tests {
             let w = weights(&mut rng);
             let q = rng.range(1, 224) as u32;
             let q = if q <= 128 { q } else { 128 + 4 * (q - 128) };
-            let scale: [f32; 64] = std::array::from_fn(|k| (w[k] as u32 * q) as f32 / 8.0);
+            let scale: [f32; 64] = std::array::from_fn(|k| (u32::from(w[k]) * q) as f32 / 8.0);
             // Mostly zeros, small values, and now and then extremes.
             let density = rng.range(0, 64);
             let coef: [i32; 64] = std::array::from_fn(|_| {
@@ -286,7 +286,7 @@ mod tests {
             let n = [1usize, 2, 4, 8, 16, 32][case % 6];
             let w = weights(&mut rng);
             let q = rng.range(1, 512) as u32;
-            let inv: [f32; 64] = std::array::from_fn(|k| 8.0 / (w[k] as u32 * q) as f32);
+            let inv: [f32; 64] = std::array::from_fn(|k| 8.0 / (u32::from(w[k]) * q) as f32);
             let f: Vec<f32> = (0..64 * n)
                 .map(|_| match rng.range(0, 9) {
                     0 => 0.0,

@@ -12,7 +12,7 @@ use crate::tables::{INTERLACED_SCAN, PROGRESSIVE_SCAN, qscale};
 use crate::vlc::{self, FIRST_DC_CODEBOOK, symbol_to_signed};
 use std::sync::Mutex;
 
-/// A ProRes decoder. Every frame stands alone (ProRes is intra-only), so
+/// A `ProRes` decoder. Every frame stands alone (`ProRes` is intra-only), so
 /// the decoder holds nothing but its settings and can decode frames in any
 /// order, from any number of threads.
 #[derive(Debug, Clone, Default)]
@@ -25,6 +25,7 @@ impl Decoder {
     /// A decoder that outputs each frame at its natural depth: 10 bits for
     /// 4:2:2 (the 422 profiles), 12 bits for 4:4:4 (the 4444 profiles).
     /// It decodes on one thread per CPU ([`Decoder::with_threads`]).
+    #[must_use]
     pub fn new() -> Decoder {
         Decoder {
             bit_depth: None,
@@ -34,6 +35,9 @@ impl Decoder {
 
     /// A decoder that outputs every frame at `bit_depth` bits (8–16),
     /// colour and alpha alike (§7.5 defines the conversion for any depth).
+    ///
+    /// # Errors
+    /// [`Error::Config`](crate::Error::Config) if `bit_depth` is outside 8–16.
     pub fn with_bit_depth(bit_depth: u32) -> Result<Decoder> {
         if !(8..=16).contains(&bit_depth) {
             return Err(config(format!(
@@ -51,6 +55,7 @@ impl Decoder {
     /// means one per CPU; 1 keeps all the work on the calling thread. A
     /// picture's rows of slices are independent, so the output is the same
     /// at any thread count.
+    #[must_use]
     pub fn with_threads(mut self, threads: usize) -> Decoder {
         self.threads = threads;
         self
@@ -58,6 +63,11 @@ impl Decoder {
 
     /// Decodes one frame: the bytes of a MOV sample, starting at
     /// `frame_size`. Bytes after `frame_size` are ignored.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`](crate::Error::Invalid) if the frame is damaged or cut
+    /// short; [`Error::Unsupported`](crate::Error::Unsupported) if its
+    /// bitstream version is above 1.
     pub fn decode(&self, data: &[u8]) -> Result<Frame> {
         let hdr = FrameHeader::parse(data)?;
         check_plausible_size(&hdr)?;
@@ -66,7 +76,12 @@ impl Decoder {
             ChromaFormat::Yuv444 => 12,
         });
         // Every sample is written: zeroes need not be.
-        let mut frame = Frame::zeroed(hdr.width as u32, hdr.height as u32, hdr.chroma, bit_depth)?;
+        let mut frame = Frame::zeroed(
+            u32::from(hdr.width),
+            u32::from(hdr.height),
+            hdr.chroma,
+            bit_depth,
+        )?;
         frame.interlace = hdr.interlace;
         frame.metadata = hdr.metadata;
         if hdr.alpha != AlphaType::None {
@@ -111,14 +126,14 @@ impl Decoder {
 /// macroblocks. Without this a few bytes claiming 65535×65535 would cost
 /// gigabytes before the first error.
 fn check_plausible_size(hdr: &FrameHeader) -> Result<()> {
-    let width_in_mb = (hdr.width as u64).div_ceil(16);
-    let mut need = 8 + hdr.header_size as u64;
+    let width_in_mb = u64::from(hdr.width).div_ceil(16);
+    let mut need = 8 + u64::from(hdr.header_size);
     for index in 0..hdr.picture_count() {
         let slices = slice_sizes(width_in_mb as u32, 3).len() as u64
-            * (hdr.picture_height(index) as u64).div_ceil(16);
+            * u64::from(hdr.picture_height(index)).div_ceil(16);
         need += crate::header::PICTURE_HEADER_SIZE as u64 + 11 * slices;
     }
-    if (hdr.frame_size as u64) < need {
+    if u64::from(hdr.frame_size) < need {
         return Err(invalid(format!(
             "frame_size {} is too small for a {}×{} frame (at least {need} bytes)",
             hdr.frame_size, hdr.width, hdr.height
@@ -185,6 +200,17 @@ struct SliceRef<'a> {
     data: &'a [u8],
 }
 
+/// A plane's rows from `first_row` on, `band_rows` at a time.
+fn split_bands(
+    plane: &mut [u16],
+    first_row: usize,
+    band_rows: usize,
+    w: usize,
+) -> std::slice::ChunksMut<'_, u16> {
+    let start = (first_row * w).min(plane.len());
+    plane[start..].chunks_mut(band_rows * w)
+}
+
 fn decode_picture(
     ctx: &Context,
     index: usize,
@@ -194,7 +220,7 @@ fn decode_picture(
     threads: usize,
 ) -> Result<()> {
     let hdr = ctx.hdr;
-    let width_in_mb = (hdr.width as u32).div_ceil(16);
+    let width_in_mb = u32::from(hdr.width).div_ceil(16);
     let height = hdr.picture_height(index);
     let height_in_mb = height.div_ceil(16) as usize;
     let sizes = slice_sizes(width_in_mb, ph.log2_slice_mbs);
@@ -228,16 +254,7 @@ fn decode_picture(
         let (y, rest) = frame.data.split_at_mut(frame.planes[1].offset);
         let (cb, cr) = rest.split_at_mut(frame.planes[2].offset - frame.planes[1].offset);
         let cr = &mut cr[..frame.planes[2].len()];
-        fn split(
-            plane: &mut [u16],
-            first_row: usize,
-            band_rows: usize,
-            w: usize,
-        ) -> std::slice::ChunksMut<'_, u16> {
-            let start = (first_row * w).min(plane.len());
-            plane[start..].chunks_mut(band_rows * w)
-        }
-        let split = |plane, w| split(plane, first_row, band_rows, w);
+        let split = |plane, w| split_bands(plane, first_row, band_rows, w);
         let (mut it_y, mut it_cb, mut it_cr) = (
             split(y, widths[0]),
             split(cb, widths[1]),
@@ -353,7 +370,7 @@ fn decode_slice(
         coeffs.resize(n_blocks * 64, 0);
         decode_coefficients_raster(data, n_blocks, &ctx.unscan, coeffs)?;
         // F = QF · W · qScale / 8 (§7.3), folded into one factor per position.
-        let scale: [f32; 64] = std::array::from_fn(|k| (weights[k] as u32 * q) as f32 / 8.0);
+        let scale: [f32; 64] = std::array::from_fn(|k| (u32::from(weights[k]) * q) as f32 / 8.0);
         for (blk, coef) in coeffs.as_chunks::<64>().0.iter().enumerate() {
             let v = dsp::idct_put(ctx.isa, coef, &scale, ctx.output);
             let (bx, by) =
@@ -463,7 +480,7 @@ impl Rescale {
         if self.identity {
             a
         } else {
-            ((a as u64 * self.m + (1 << 39)) >> 40) as u16
+            ((u64::from(a) * self.m + (1 << 39)) >> 40) as u16
         }
     }
 }
@@ -561,7 +578,7 @@ pub(crate) fn decode_coefficients_raster(
     let shift = n_blocks.trailing_zeros();
     let mask = n_blocks - 1;
     decode_scanned(data, n_blocks, |n, v| {
-        out[((n & mask) << 6) | unscan[n >> shift] as usize] = v
+        out[((n & mask) << 6) | unscan[n >> shift] as usize] = v;
     })
 }
 
@@ -609,7 +626,7 @@ mod tests {
                 for a in 0..=max_in {
                     let want = (2 * max_out * a + max_in) / (2 * max_in);
                     assert_eq!(
-                        r.apply(a as u16) as u64,
+                        u64::from(r.apply(a as u16)),
                         want,
                         "{bits_in} → {bits_out}: {a}"
                     );

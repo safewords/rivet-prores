@@ -3,7 +3,7 @@
 
 use crate::error::{Result, config};
 
-/// Chroma sampling of a ProRes frame (`chroma_format`, RDD 36 Table 1).
+/// Chroma sampling of a `ProRes` frame (`chroma_format`, RDD 36 Table 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChromaFormat {
     /// 4:2:2 (`chroma_format` 2): chroma at half the luma width, full height.
@@ -15,6 +15,7 @@ pub enum ChromaFormat {
 impl ChromaFormat {
     /// `(SubWidthC, SubHeightC)` — how many luma samples one chroma sample
     /// covers in each direction.
+    #[must_use]
     pub fn subsampling(self) -> (u32, u32) {
         match self {
             ChromaFormat::Yuv422 => (2, 1),
@@ -23,6 +24,7 @@ impl ChromaFormat {
     }
 
     /// From the frame header's `chroma_format` code (0 and 1 are reserved).
+    #[must_use]
     pub fn from_code(code: u8) -> Option<Self> {
         match code {
             2 => Some(ChromaFormat::Yuv422),
@@ -32,6 +34,7 @@ impl ChromaFormat {
     }
 
     /// The frame header's `chroma_format` code.
+    #[must_use]
     pub fn code(self) -> u8 {
         match self {
             ChromaFormat::Yuv422 => 2,
@@ -57,6 +60,7 @@ pub enum Interlace {
 
 impl Interlace {
     /// From `interlace_mode` (3 is reserved).
+    #[must_use]
     pub fn from_code(code: u8) -> Option<Self> {
         match code {
             0 => Some(Interlace::Progressive),
@@ -67,6 +71,7 @@ impl Interlace {
     }
 
     /// `interlace_mode`.
+    #[must_use]
     pub fn code(self) -> u8 {
         match self {
             Interlace::Progressive => 0,
@@ -112,6 +117,7 @@ impl Default for Metadata {
 impl Metadata {
     /// The frame rate `frame_rate_code` names, as `(numerator,
     /// denominator)` frames per second, or `None` for unknown or reserved.
+    #[must_use]
     pub fn frame_rate(&self) -> Option<(u32, u32)> {
         Some(match self.frame_rate_code {
             1 => (24000, 1001),
@@ -130,6 +136,7 @@ impl Metadata {
     }
 
     /// The `frame_rate_code` for a rate, 0 (unknown) if Table 4 has none.
+    #[must_use]
     pub fn frame_rate_code_for(numerator: u32, denominator: u32) -> u8 {
         (1..=11)
             .find(|&c| {
@@ -138,7 +145,7 @@ impl Metadata {
                     ..Metadata::default()
                 };
                 m.frame_rate().is_some_and(|(n, d)| {
-                    n as u64 * denominator as u64 == numerator as u64 * d as u64
+                    u64::from(n) * u64::from(denominator) == u64::from(numerator) * u64::from(d)
                 })
             })
             .unwrap_or(0)
@@ -159,11 +166,13 @@ pub struct Plane {
 
 impl Plane {
     /// Samples in the plane.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.width as usize * self.height as usize
     }
 
     /// Whether the plane has no samples.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -206,6 +215,10 @@ impl Frame {
     /// A frame of mid-grey, every sample `2^(bit_depth - 1)`, no alpha,
     /// progressive, metadata unspecified. Fill its planes with
     /// [`Frame::plane_mut`].
+    ///
+    /// # Errors
+    /// [`Error::Config`](crate::Error::Config) if a dimension is 0 or above
+    /// 65535, or `bit_depth` is outside 8–16.
     pub fn new(width: u32, height: u32, chroma: ChromaFormat, bit_depth: u32) -> Result<Frame> {
         let mut f = Frame::zeroed(width, height, chroma, bit_depth)?;
         f.data.fill(1 << (bit_depth - 1));
@@ -266,6 +279,7 @@ impl Frame {
     }
 
     /// The samples of plane `i` (0 Y′, 1 Cb, 2 Cr).
+    #[must_use]
     pub fn plane(&self, i: usize) -> &[u16] {
         let p = &self.planes[i];
         &self.data[p.offset..p.offset + p.len()]
@@ -278,12 +292,14 @@ impl Frame {
     }
 
     /// The planes concatenated: Y′ then Cb then Cr.
+    #[must_use]
     pub fn packed(&self) -> &[u16] {
         &self.data
     }
 
     /// The packed planes as little-endian bytes — the memory layout of
     /// `yuv422p10le`, `yuv444p12le` and the like.
+    #[must_use]
     pub fn to_le_bytes(&self) -> Vec<u8> {
         let mut out = vec![0u8; self.data.len() * 2];
         // Fixed-size pairs: a plain copy on little-endian targets, which the

@@ -91,7 +91,7 @@ fn frame(header: &[u8], pictures: &[Vec<u8>], stuffing: usize, trailing: usize) 
 /// One 16×16 4:2:2 macroblock, coded by hand.
 ///
 /// Y′: DC coefficients 0, 64, −64, 128:
-/// - first_dc_coeff 0: S = 0, EG5 → `100000`
+/// - `first_dc_coeff` 0: S = 0, EG5 → `100000`
 /// - difference +64 (previousDCDiff 3 → EG3): S = 128 → `0000 10001000`
 /// - difference −128 (|prev| 64 → EG3; prev ≥ 0, coded as is): S = 255 →
 ///   `00000 100000111`
@@ -101,7 +101,7 @@ fn frame(header: &[u8], pictures: &[Vec<u8>], stuffing: usize, trailing: usize) 
 /// then one AC coefficient: +100 at scanned frequency 1 of block 1 —
 /// scanned index 4·1 + 1 = 5, one zero (index 4) after the DCs:
 /// - run 1 (previousRun 4 → EG0) → `010`
-/// - abs_level_minus_1 99 (previousLevelSymbol 1 → combo(1, 0, 1): two 0s,
+/// - `abs_level_minus_1` 99 (previousLevelSymbol 1 → combo(1, 0, 1): two 0s,
 ///   then EG1(97)) → `00 00000 1100011`
 /// - sign + → `0`
 ///

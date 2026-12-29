@@ -107,11 +107,11 @@ impl Codebook {
     /// Writes symbol `n`.
     #[inline]
     pub(crate) fn put<S: BitSink>(self, s: &mut S, n: u32) {
-        let n = n as u64;
+        let n = u64::from(n);
         match self {
             ExpGolomb(k) => put_exp_golomb(s, n, k),
             Combo(last_q, k_rice, k_exp) => {
-                let threshold = ((last_q + 1) as u64) << k_rice;
+                let threshold = u64::from(last_q + 1) << k_rice;
                 if n < threshold {
                     // Order-kRice Golomb-Rice: q zeros, a 1, k bits of n mod 2^k.
                     let q = (n >> k_rice) as u32;
@@ -188,7 +188,7 @@ impl Codebook {
         if q <= last_q {
             let len = q + 1 + k_rice;
             let v = (w >> (64 - len)) & ((1u64 << k_rice) - 1);
-            return Some((((q as u64) << k_rice | v) as u32, len));
+            return Some(((u64::from(q) << k_rice | v) as u32, len));
         }
         if q > MAX_PREFIX {
             return None;
@@ -199,8 +199,8 @@ impl Codebook {
             return None;
         }
         let v = (w << q) >> (64 - tail);
-        let n = v - (1u64 << k_exp) + (((last_q + 1) as u64) << k_rice);
-        (n <= MAX_SYMBOL as u64).then_some((n as u32, len))
+        let n = v - (1u64 << k_exp) + (u64::from(last_q + 1) << k_rice);
+        (n <= u64::from(MAX_SYMBOL)).then_some((n as u32, len))
     }
 
     #[inline]
@@ -212,9 +212,9 @@ impl Codebook {
                 if q <= last_q {
                     // Skip the separator `1`, then k bits of remainder.
                     let v = r.read(1 + k_rice)? & ((1u64 << k_rice) - 1);
-                    return Ok((((q as u64) << k_rice) | v) as u32);
+                    return Ok(((u64::from(q) << k_rice) | v) as u32);
                 }
-                (q - (last_q + 1), k_exp, ((last_q + 1) as u64) << k_rice)
+                (q - (last_q + 1), k_exp, u64::from(last_q + 1) << k_rice)
             }
         };
         // The exp-Golomb part: the `1` already under the reader starts the
@@ -223,7 +223,7 @@ impl Codebook {
         let n = v - (1u64 << k_exp) + offset;
         // No coefficient, run or level comes near 2^30; the bound keeps the
         // signed mapping and the sums built from symbols clear of overflow.
-        if n > MAX_SYMBOL as u64 {
+        if n > u64::from(MAX_SYMBOL) {
             return Err(invalid("a variable-length code's value is out of range"));
         }
         Ok(n as u32)
@@ -255,8 +255,8 @@ pub(crate) fn put_alpha_run<S: BitSink>(s: &mut S, run: u32) {
     debug_assert!((1..=2048).contains(&run));
     match run {
         1 => s.put(1, 1),
-        2..=16 => s.put((run - 1) as u64, 5),
-        _ => s.put((run - 1) as u64, 16), // five 0 bits, then 11 bits of run - 1
+        2..=16 => s.put(u64::from(run - 1), 5),
+        _ => s.put(u64::from(run - 1), 16), // five 0 bits, then 11 bits of run - 1
     }
 }
 
@@ -278,11 +278,11 @@ pub(crate) fn put_alpha_difference<S: BitSink>(s: &mut S, diff: i32, bits: u32) 
     let (mag_bits, max) = if bits == 8 { (3, 8) } else { (6, 64) };
     let a = diff.unsigned_abs();
     if (1..=max).contains(&a) {
-        let code = (((a - 1) << 1) | (diff < 0) as u32) as u64;
+        let code = u64::from(((a - 1) << 1) | u32::from(diff < 0));
         s.put(code, 1 + mag_bits + 1);
     } else {
         let m = (diff as u32) & ((1u32 << bits) - 1);
-        s.put((1u64 << bits) | m as u64, 1 + bits);
+        s.put((1u64 << bits) | u64::from(m), 1 + bits);
     }
 }
 
@@ -315,9 +315,8 @@ const fn decode_table<const N: usize>(books: [Codebook; N]) -> [[u16; 1 << DECOD
         loop {
             let len = books[c].len(n);
             if len <= DECODE_BITS {
-                let (bits, _) = match books[c].code(n) {
-                    Some(code) => code,
-                    None => panic!("short codewords have codes"),
+                let Some((bits, _)) = books[c].code(n) else {
+                    panic!("short codewords have codes")
                 };
                 let first = (bits as usize) << (DECODE_BITS - len);
                 let mut p = 0;
@@ -346,7 +345,7 @@ pub(crate) fn peek_run(prev_run: u32, w: u64) -> Option<(u32, u32)> {
     let c = (prev_run as usize).min(15);
     let e = RUN_DECODE[c][(w >> (64 - DECODE_BITS)) as usize];
     if e != 0 {
-        Some(((e >> 5) as u32, (e & 31) as u32))
+        Some((u32::from(e >> 5), u32::from(e & 31)))
     } else {
         RUN_CODEBOOKS[c].peek(w)
     }
@@ -359,7 +358,7 @@ pub(crate) fn peek_level(prev: u32, w: u64) -> Option<(u32, u32)> {
     let c = (prev as usize).min(8);
     let e = LEVEL_DECODE[c][(w >> (64 - DECODE_BITS)) as usize];
     if e != 0 {
-        Some(((e >> 5) as u32, (e & 31) as u32))
+        Some((u32::from(e >> 5), u32::from(e & 31)))
     } else {
         LEVEL_CODEBOOKS[c].peek(w)
     }
@@ -369,7 +368,7 @@ pub(crate) fn peek_level(prev: u32, w: u64) -> Option<(u32, u32)> {
 /// [`LEVEL_CODES`], which the encoder writes and counts with.
 const CODE_TABLE: usize = 32;
 
-/// `(bits << 5) | length` of each codebook's codewords for 0..CODE_TABLE
+/// `(bits << 5) | length` of each codebook's codewords for `0..CODE_TABLE`
 /// (all under 2^20, so none is longer than 57 bits).
 const fn code_table<const N: usize>(books: [Codebook; N]) -> [[u32; CODE_TABLE]; N] {
     let mut t = [[0u32; CODE_TABLE]; N];
@@ -377,9 +376,8 @@ const fn code_table<const N: usize>(books: [Codebook; N]) -> [[u32; CODE_TABLE];
     while c < N {
         let mut n = 0;
         while n < CODE_TABLE {
-            let (bits, len) = match books[c].code(n as u32) {
-                Some(code) => code,
-                None => panic!("a short symbol has a short codeword"),
+            let Some((bits, len)) = books[c].code(n as u32) else {
+                panic!("a short symbol has a short codeword")
             };
             t[c][n] = ((bits as u32) << 5) | len;
             n += 1;
@@ -421,7 +419,7 @@ pub(crate) fn run_code(prev_run: u32, run: u32) -> Option<(u64, u32)> {
     let c = (prev_run as usize).min(15);
     if (run as usize) < CODE_TABLE {
         let e = RUN_CODES[c][run as usize];
-        Some(((e >> 5) as u64, e & 31))
+        Some((u64::from(e >> 5), e & 31))
     } else {
         RUN_CODEBOOKS[c].code(run)
     }
@@ -434,7 +432,7 @@ pub(crate) fn level_code(prev: u32, symbol: u32) -> Option<(u64, u32)> {
     let c = (prev as usize).min(8);
     if (symbol as usize) < CODE_TABLE {
         let e = LEVEL_CODES[c][symbol as usize];
-        Some(((e >> 5) as u64, e & 31))
+        Some((u64::from(e >> 5), e & 31))
     } else {
         LEVEL_CODEBOOKS[c].code(symbol)
     }
@@ -452,7 +450,11 @@ mod tests {
         cb.put(&mut w, n);
         let bits = w.bits();
         w.finish();
-        let s: String = v.iter().map(|b| format!("{b:08b}")).collect();
+        let s = v
+            .iter()
+            .map(|b| format!("{b:08b}"))
+            .collect::<Vec<_>>()
+            .concat();
         s[..bits].to_string()
     }
 
@@ -637,7 +639,11 @@ mod tests {
         f(&mut w);
         let bits = w.bits();
         w.finish();
-        let s: String = v.iter().map(|b| format!("{b:08b}")).collect();
+        let s = v
+            .iter()
+            .map(|b| format!("{b:08b}"))
+            .collect::<Vec<_>>()
+            .concat();
         s[..bits].to_string()
     }
 

@@ -33,7 +33,7 @@ pub(crate) const DEFAULT_MATRIX: [u8; 64] = [4; 64];
 /// Table 15: qScale for `quantization_index` 1..=224.
 #[inline]
 pub(crate) fn qscale(quantization_index: u8) -> u32 {
-    let q = quantization_index as u32;
+    let q = u32::from(quantization_index);
     if q <= 128 { q } else { 128 + 4 * (q - 128) }
 }
 

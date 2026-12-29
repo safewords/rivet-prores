@@ -9,7 +9,7 @@ pub enum Error {
     /// overruns its component's data or the coefficient array.
     #[error("invalid ProRes data: {0}")]
     Invalid(String),
-    /// Valid-looking ProRes this crate does not implement, named: a
+    /// Valid-looking `ProRes` this crate does not implement, named: a
     /// bitstream version above 1 (RDD 36 says a decoder shall refuse those).
     #[error("unsupported ProRes feature: {0}")]
     Unsupported(String),

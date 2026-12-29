@@ -1,6 +1,6 @@
 //! A process-wide pool of worker threads for slice-parallel work.
 //!
-//! ProRes slices are independent by design (§4: each is decodable on its
+//! `ProRes` slices are independent by design (§4: each is decodable on its
 //! own), so a picture's slices — or its rows of slices — are handed out as
 //! numbered tasks. [`run`] calls a closure for every task number, on the
 //! calling thread and on up to `threads − 1` pool workers, and returns once
@@ -174,6 +174,10 @@ pub(crate) fn run(threads: usize, tasks: usize, size: TaskSize, f: &(dyn Fn(usiz
     // leaves the queue (under that lock) and this function then waits —
     // even when its own share of the tasks panicked — until every worker
     // that joined has left. So no use of `f` outlives this call.
+    #[allow(
+        clippy::transmute_ptr_to_ptr,
+        reason = "a cast cannot lengthen the lifetime inside a trait object"
+    )]
     let f: *const TaskFn =
         unsafe { std::mem::transmute::<*const (dyn Fn(usize) + Sync + '_), *const TaskFn>(f) };
     let chunk = match size {
