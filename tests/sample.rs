@@ -3,7 +3,7 @@
 //!
 //! The sample is `AppleProRes422.mov` from Probe.dev's sample media library
 //! (<https://docs.probe.dev/reference/sample-media-library>, "freely
-//! accessible for testing purposes"): ProRes 422 HQ (`apch`), 720×486,
+//! accessible for testing purposes"): `ProRes` 422 HQ (`apch`), 720×486,
 //! bottom field first, both quantisation matrices loaded, encoder
 //! identifier `apl0`. It is 100 MB and carries no licence beyond that
 //! sentence, so it is not committed; the first 4 MB holds six whole frames:
@@ -61,7 +61,7 @@ fn apple_encoded_422_hq_interlaced() {
 
         let f = Decoder::new().decode(frame).unwrap();
         // A real picture: a ColorChecker held in front of a grey shirt.
-        let mean = |p: &[u16]| p.iter().map(|&v| v as f64).sum::<f64>() / p.len() as f64;
+        let mean = |p: &[u16]| p.iter().map(|&v| f64::from(v)).sum::<f64>() / p.len() as f64;
         let (y, cb, cr) = (mean(f.plane(0)), mean(f.plane(1)), mean(f.plane(2)));
         assert!((400.0..520.0).contains(&y), "Y′ mean {y}");
         assert!(
@@ -77,7 +77,8 @@ fn apple_encoded_422_hq_interlaced() {
             let mut s = 0u64;
             for r in 0..h - 2 {
                 for x in 0..w {
-                    s += (luma[r * w + x] as i64 - luma[(r + gap) * w + x] as i64).unsigned_abs();
+                    s += (i64::from(luma[r * w + x]) - i64::from(luma[(r + gap) * w + x]))
+                        .unsigned_abs();
                 }
             }
             s as f64 / ((h - 2) * w) as f64

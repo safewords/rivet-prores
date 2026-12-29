@@ -119,7 +119,7 @@ fn finest_quantiser_is_nearly_lossless() {
             .data
             .iter()
             .zip(&decoded.data)
-            .map(|(&a, &b)| (a as i32 - b as i32).abs())
+            .map(|(&a, &b)| (i32::from(a) - i32::from(b)).abs())
             .max()
             .unwrap();
         let p = psnr_all(&frame, &decoded);
@@ -245,7 +245,7 @@ fn alpha_is_lossless() {
                     alpha.push(match (x / 20, y / 10) {
                         (0, _) => 0,
                         (1, _) => max,
-                        (2, _) => (x * max / 97) as u16 as u32,
+                        (2, _) => u32::from((x * max / 97) as u16),
                         (3, 0..=1) => rng.next() % (max + 1),
                         _ => max / 2,
                     } as u16);
@@ -297,9 +297,9 @@ fn tiny_frames_get_their_share_per_macroblock() {
             let frame = test_frame(w, h, profile.chroma(), depth_for(profile), 8, w * 31 + h);
             let (packet, decoded) = round_trip(&frame, Config::new(profile));
             let target = profile.target_frame_bytes(w, h);
-            let mbs = (w.div_ceil(16) * h.div_ceil(16)) as f64;
+            let mbs = f64::from(w.div_ceil(16) * h.div_ceil(16));
             // The old rule: the 1080 frame's bytes scaled by area.
-            let area = (profile.target_frame_bytes(1920, 1080) as f64 * (w * h) as f64
+            let area = (profile.target_frame_bytes(1920, 1080) as f64 * f64::from(w * h)
                 / (1920.0 * 1080.0)) as usize;
             let (_, old) = round_trip(
                 &frame,
@@ -368,7 +368,7 @@ fn alpha_converts_to_the_output_depth() {
     let decoded = Decoder::new().decode(&packet).unwrap();
     assert_eq!(decoded.bit_depth, 12);
     for (a, d) in alpha.iter().zip(decoded.alpha.unwrap()) {
-        let want = (4095.0 * *a as f64 / 65535.0).round() as u16;
+        let want = (4095.0 * f64::from(*a) / 65535.0).round() as u16;
         assert_eq!(d, want);
     }
 }
@@ -401,7 +401,7 @@ fn custom_quantisation_matrices() {
         assert_eq!((hdr.luma_matrix, hdr.chroma_matrix), (l, c));
         assert_eq!(
             hdr.header_size as usize,
-            20 + 64 * (l.is_some() as usize + c.is_some() as usize)
+            20 + 64 * (usize::from(l.is_some()) + usize::from(c.is_some()))
         );
         let p = psnr_all(&frame, &decoded);
         assert!(p > 40.0, "{p}");
@@ -457,7 +457,7 @@ fn bit_depths_in_and_out() {
         .unwrap();
     let at10 = Decoder::new().decode(&packet).unwrap();
     for (a, b) in at10.data.iter().zip(&at16.data) {
-        assert!((*a as i32 - ((*b as i32 + 32) >> 6)).abs() <= 1);
+        assert!((i32::from(*a) - ((i32::from(*b) + 32) >> 6)).abs() <= 1);
     }
     assert!(Decoder::with_bit_depth(7).is_err());
     assert!(Decoder::with_bit_depth(17).is_err());

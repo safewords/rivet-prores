@@ -62,7 +62,7 @@ fn sample_blocks(count: usize) -> Vec<[u16; 64]> {
                 if b % 7 == 3 {
                     v += 150.0 * (x * 1.3).sin();
                 }
-                v += (seed % 13) as f64 - 6.0;
+                v += f64::from(seed % 13) - 6.0;
                 v.clamp(64.0, 940.0) as u16
             })
         })
@@ -92,6 +92,7 @@ fn component(n: usize) -> (Vec<f32>, [f32; 64], Quantised, Vec<u8>) {
 }
 
 /// Inverse quantisation, IDCT and sample conversion of one block.
+#[must_use]
 pub fn idct_put(level: &str, iters: usize) -> f64 {
     let isa = isa(level);
     let (_, _, q, _) = component(32);
@@ -108,6 +109,7 @@ pub fn idct_put(level: &str, iters: usize) -> f64 {
 }
 
 /// Sample conversion and FDCT of one block.
+#[must_use]
 pub fn fdct_load(level: &str, iters: usize) -> f64 {
     let isa = isa(level);
     let blocks = sample_blocks(32);
@@ -120,6 +122,7 @@ pub fn fdct_load(level: &str, iters: usize) -> f64 {
 
 /// Quantisation of a 32-block slice component (a luma slice of 8
 /// macroblocks), with its non-zero bitmap.
+#[must_use]
 pub fn quantise(level: &str, iters: usize) -> f64 {
     let isa = isa(level);
     let (f, inv, _, _) = component(32);
@@ -131,6 +134,7 @@ pub fn quantise(level: &str, iters: usize) -> f64 {
 }
 
 /// Counting the coded bits of a quantised 32-block component.
+#[must_use]
 pub fn count_bits(iters: usize) -> f64 {
     let (_, _, q, _) = component(32);
     best_ns(iters, || {
@@ -139,6 +143,7 @@ pub fn count_bits(iters: usize) -> f64 {
 }
 
 /// Writing a quantised 32-block component.
+#[must_use]
 pub fn write_coefficients(iters: usize) -> f64 {
     let (_, _, q, _) = component(32);
     let mut out = Vec::with_capacity(1 << 16);
@@ -152,6 +157,7 @@ pub fn write_coefficients(iters: usize) -> f64 {
 }
 
 /// Entropy decoding of a 32-block component into raster-order blocks.
+#[must_use]
 pub fn decode_coefficients(iters: usize) -> f64 {
     let (_, _, _, bytes) = component(32);
     let unscan = crate::decode::inverse_scan(&PROGRESSIVE_SCAN);
@@ -165,11 +171,13 @@ pub fn decode_coefficients(iters: usize) -> f64 {
 }
 
 /// Coded bytes per 32-block component of the data the entropy kernels use.
+#[must_use]
 pub fn component_bytes() -> usize {
     component(32).3.len()
 }
 
 /// `Frame::to_le_bytes` of a 1920×1080 4:2:2 frame.
+#[must_use]
 pub fn to_le_bytes(iters: usize) -> f64 {
     let f = crate::Frame::new(1920, 1080, crate::ChromaFormat::Yuv422, 10).unwrap();
     best_ns(iters, || {

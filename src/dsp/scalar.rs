@@ -12,7 +12,7 @@ pub(crate) fn idct_put(coef: &[i32; 64], scale: &[f32; 64], out: Output) -> [u16
 }
 
 pub(crate) fn fdct_load(pix: &[u16; 64], scale: f32) -> [f32; 64] {
-    let p: [f32; 64] = std::array::from_fn(|k| pix[k] as f32 * scale - 256.0);
+    let p: [f32; 64] = std::array::from_fn(|k| f32::from(pix[k]) * scale - 256.0);
     fdct(&p)
 }
 
@@ -33,7 +33,7 @@ pub(crate) fn quantise(
             let m = (x.abs() + r).floor() as i32;
             let q = if x < 0.0 { -m } else { m };
             out[i] = q;
-            mask[i / 64] |= ((q != 0) as u64) << (i % 64);
+            mask[i / 64] |= u64::from(q != 0) << (i % 64);
         }
     }
 }

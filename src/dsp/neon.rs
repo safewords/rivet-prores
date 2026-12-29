@@ -7,6 +7,10 @@
 
 use super::Output;
 use crate::dct::{BASIS, BASIS_T};
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the intrinsics carry the instruction set's own names; a list would repeat every one the kernels use"
+)]
 use std::arch::aarch64::*;
 
 #[inline]
@@ -199,7 +203,7 @@ pub(super) fn quantise(
             st4i(&mut oc[i], q);
             let nz = vaddvq_u32(vandq_u32(vtstq_s32(q, q), lanes));
             let bit = 4 * i;
-            mask[bit / 64] |= (nz as u64) << (bit % 64);
+            mask[bit / 64] |= u64::from(nz) << (bit % 64);
         }
     }
 }

@@ -1,11 +1,11 @@
-//! An Apple ProRes decoder and encoder.
+//! An Apple `ProRes` decoder and encoder.
 //!
 //! Rust, no C, no system libraries, no build script. Written from SMPTE
-//! RDD 36:2022, *Apple ProRes Bitstream Syntax and Decoding Process* — the
+//! RDD 36:2022, *Apple `ProRes` Bitstream Syntax and Decoding Process* — the
 //! syntax of §5, the semantics of §6 and the decoding process of §7 — and
 //! not translated from any other implementation.
 //!
-//! - [`decode::Decoder`] decodes every ProRes frame RDD 36 describes:
+//! - [`decode::Decoder`] decodes every `ProRes` frame RDD 36 describes:
 //!   bitstream versions 0 and 1, 4:2:2 and 4:4:4, progressive and
 //!   interlaced, default and custom quantisation matrices, 8- and 16-bit
 //!   alpha. That covers every profile, Proxy to 4444 XQ — the profiles

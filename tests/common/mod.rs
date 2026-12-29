@@ -37,22 +37,22 @@ pub fn test_frame(
     let scale = |v: f64| -> u16 {
         let v = v.clamp(64.0, 940.0);
         let s = if shift >= 0 {
-            v * (1 << shift) as f64
+            v * f64::from(1 << shift)
         } else {
-            v / (1 << -shift) as f64
+            v / f64::from(1 << -shift)
         };
         s.round() as u16
     };
     for plane in 0..3 {
         let p = f.planes[plane];
         let (sw, _) = chroma.subsampling();
-        let xs = if plane == 0 { 1.0 } else { sw as f64 };
+        let xs = if plane == 0 { 1.0 } else { f64::from(sw) };
         let data = f.plane_mut(plane);
         for y in 0..p.height as usize {
             for x in 0..p.width as usize {
                 let (fx, fy) = (x as f64 * xs, y as f64);
-                let w = width as f64;
-                let h = height as f64;
+                let w = f64::from(width);
+                let h = f64::from(height);
                 let mut v = match plane {
                     0 => 200.0 + 500.0 * fx / w + 120.0 * (fx / 37.0).sin() * (fy / 23.0).cos(),
                     1 => 512.0 + 150.0 * (fx / w - 0.5) + 60.0 * (fy / 50.0).sin(),
@@ -70,7 +70,7 @@ pub fn test_frame(
                     v += 150.0 * (fx * 1.3).sin();
                 }
                 if grain > 0 {
-                    v += rng.noise(grain) as f64;
+                    v += f64::from(rng.noise(grain));
                 }
                 data[y * p.width as usize + x] = scale(v);
             }
@@ -90,10 +90,10 @@ pub fn psnr_samples(a: &[u16], b: &[u16], bit_depth: u32) -> f64 {
     let mse: f64 = a
         .iter()
         .zip(b)
-        .map(|(&x, &y)| (x as f64 - y as f64).powi(2))
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
         .sum::<f64>()
         / a.len() as f64;
-    let peak = ((1u32 << bit_depth) - 1) as f64;
+    let peak = f64::from((1u32 << bit_depth) - 1);
     if mse == 0.0 {
         f64::INFINITY
     } else {

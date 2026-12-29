@@ -8,7 +8,7 @@
 //! cargo run --release --example prores_bench -- file <frames.mov> [threads]
 //! ```
 //!
-//! `file` decodes every ProRes frame in a file (found by `'icpf'`, without
+//! `file` decodes every `ProRes` frame in a file (found by `'icpf'`, without
 //! parsing the container) and prints a hash of the pictures.
 //!
 //! `threads` 0 means one per core. The pictures are gradients, hard edges,
@@ -35,15 +35,15 @@ fn picture(
         (rng % (2 * a as u32 + 1)) as i32 - a
     };
     let shift = depth as i32 - 10;
-    let phase = seed as f64 * 0.37;
+    let phase = f64::from(seed) * 0.37;
     for plane in 0..3 {
         let p = f.planes[plane];
         let xs = if plane == 0 {
             1.0
         } else {
-            chroma.subsampling().0 as f64
+            f64::from(chroma.subsampling().0)
         };
-        let (w, h) = (width as f64, height as f64);
+        let (w, h) = (f64::from(width), f64::from(height));
         let data = f.plane_mut(plane);
         for y in 0..p.height as usize {
             for x in 0..p.width as usize {
@@ -63,12 +63,12 @@ fn picture(
                 if fx < w * 0.25 && fy > h * 0.7 {
                     v += 150.0 * (fx * 1.3).sin();
                 }
-                v += noise(6) as f64;
+                v += f64::from(noise(6));
                 let v = v.clamp(64.0, 940.0);
                 let s = if shift >= 0 {
-                    v * (1 << shift) as f64
+                    v * f64::from(1 << shift)
                 } else {
-                    v / (1 << -shift) as f64
+                    v / f64::from(1 << -shift)
                 };
                 data[y * p.width as usize + x] = s.round() as u16;
             }
@@ -84,7 +84,7 @@ fn picture(
                     let dx = (x as f64 - w as f64 / 2.0) / (w as f64 * 0.4);
                     let dy = (y as f64 - h as f64 / 2.0) / (h as f64 * 0.4);
                     let d = (dx * dx + dy * dy).sqrt();
-                    ((1.0 - (d - 0.9) * 10.0).clamp(0.0, 1.0) * max as f64).round() as u16
+                    ((1.0 - (d - 0.9) * 10.0).clamp(0.0, 1.0) * f64::from(max)).round() as u16
                 })
             })
             .collect();
@@ -95,7 +95,7 @@ fn picture(
 
 fn fnv(h: &mut u64, bytes: impl IntoIterator<Item = u8>) {
     for b in bytes {
-        *h ^= b as u64;
+        *h ^= u64::from(b);
         *h = h.wrapping_mul(0x100_0000_01b3);
     }
 }
@@ -126,10 +126,10 @@ fn main() {
     if args.first().map(String::as_str) == Some("file") {
         return decode_file(&args[1], args.get(2).map_or(1, |s| s.parse().unwrap()));
     }
-    let size = args.first().map(String::as_str).unwrap_or("1080p");
-    let kind = args.get(1).map(String::as_str).unwrap_or("hq");
-    let threads: usize = args.get(2).map(|s| s.parse().unwrap()).unwrap_or(1);
-    let runs: usize = args.get(3).map(|s| s.parse().unwrap()).unwrap_or(5);
+    let size = args.first().map_or("1080p", String::as_str);
+    let kind = args.get(1).map_or("hq", String::as_str);
+    let threads: usize = args.get(2).map_or(1, |s| s.parse().unwrap());
+    let runs: usize = args.get(3).map_or(5, |s| s.parse().unwrap());
     let (w, h) = match size {
         "720p" => (1280, 720),
         "1080p" => (1920, 1080),

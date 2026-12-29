@@ -146,7 +146,7 @@ mod tests {
         fn next(&mut self, l: i32, h: i32) -> i32 {
             self.0 = self.0.wrapping_mul(1103515245).wrapping_add(12345);
             let i = self.0 & 0x7fff_fffe;
-            let x = i as f64 / 0x7fff_ffff as f64 * (l + h + 1) as f64;
+            let x = f64::from(i) / f64::from(0x7fff_ffff) * f64::from(l + h + 1);
             x as i32 - l
         }
     }
@@ -164,12 +164,12 @@ mod tests {
                 for _ in 0..blocks {
                     // Step 1: pixels with three fraction bits.
                     let mut p = [0f64; 64];
-                    for v in p.iter_mut() {
-                        *v = sign * rng.next(l, h) as f64 / 8.0;
+                    for v in &mut p {
+                        *v = sign * f64::from(rng.next(l, h)) / 8.0;
                     }
                     // Steps 2-3: FDCT, round to quarter-integers, clip.
                     let mut f = reference_fdct(&p);
-                    for c in f.iter_mut() {
+                    for c in &mut f {
                         *c = ((*c * 4.0).round() / 4.0).clamp(-2048.0, 2047.75);
                     }
                     // Step 4: the reference IDCT, clipped, full precision.
@@ -183,14 +183,14 @@ mod tests {
                     // Step 6: errors.
                     for k in 0..64 {
                         let r = reference[k].clamp(-256.0, 256.0);
-                        let t = (test[k] as f64).clamp(-256.0, 256.0);
+                        let t = f64::from(test[k]).clamp(-256.0, 256.0);
                         let e = t - r;
                         err_sum[k] += e;
                         err_sq[k] += e * e;
                         peak = peak.max(e.abs());
                     }
                 }
-                let n = blocks as f64;
+                let n = f64::from(blocks);
                 assert!(peak <= 0.15, "ppe {peak}");
                 for k in 0..64 {
                     assert!(err_sq[k] / n <= 0.002, "pmse");
@@ -211,14 +211,14 @@ mod tests {
             let mut p = [0f64; 64];
             let mut pf = [0f32; 64];
             for k in 0..64 {
-                p[k] = rng.next(256, 255) as f64;
+                p[k] = f64::from(rng.next(256, 255));
                 pf[k] = p[k] as f32;
             }
             let want = reference_fdct(&p);
             let got = fdct(&pf);
             for k in 0..64 {
                 assert!(
-                    (want[k] - got[k] as f64).abs() < 2e-3,
+                    (want[k] - f64::from(got[k])).abs() < 2e-3,
                     "{} {}",
                     want[k],
                     got[k]
@@ -226,7 +226,7 @@ mod tests {
             }
             let back = idct(&got);
             for k in 0..64 {
-                assert!((back[k] as f64 - p[k]).abs() < 2e-3);
+                assert!((f64::from(back[k]) - p[k]).abs() < 2e-3);
             }
         }
     }
