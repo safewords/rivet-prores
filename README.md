@@ -210,6 +210,20 @@ PRORES_FORCE_SCALAR=1 cargo test --release
 The first run checks the NEON kernels bit-exact against the scalar ones; the
 second runs everything on the scalar kernels.
 
+## Committing
+
+Formatting, clippy (with its pedantic lints) and the tests are checked before
+a commit, so that what is pushed has passed them. Turn the hook on once in
+each clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+It runs the commands in [`.githooks/checks`](.githooks/checks) when a commit
+stages something they could judge, and refuses the commit at the first that
+fails.
+
 ## Provenance and licensing
 
 Written from SMPTE RDD 36:2022, which SMPTE publishes free of charge
